@@ -16,7 +16,26 @@ export async function readCalendar(start,end){
  const collections=await mapLimited(calendars,async c=>(await pages(CAL+"/calendars/"+encodeURIComponent(c.id)+"/events",{timeMin:new Date(start).toISOString(),timeMax:new Date(end).toISOString(),singleEvents:"true",orderBy:"startTime",maxResults:"2500",timeZone:"Asia/Tokyo"})).filter(e=>e.status!=="cancelled"&&!e.attendees?.some(a=>a.self&&a.responseStatus==="declined")).map(e=>({id:c.id+"/"+e.id,shared:e.iCalUID,title:e.summary||"予定あり",start:Date.parse(e.start.dateTime||e.start.date+"T00:00:00+09:00"),end:Date.parse(e.end.dateTime||e.end.date+"T00:00:00+09:00"),allDay:!!e.start.date,busy:e.transparency!=="transparent",location:e.location||"",url:e.htmlLink,meet:e.conferenceData?.entryPoints?.find(x=>x.entryPointType==="video")?.uri||e.hangoutLink,attachments:(e.attachments||[]).map(a=>({title:a.title||"添付資料",url:a.fileUrl}))})));
  const seen=new Set();return collections.flat().filter(e=>{const k=(e.shared||e.id)+"@"+e.start;if(seen.has(k))return false;seen.add(k);return true}).sort((a,b)=>a.start-b.start)
 }
-export async function readTasks(){const lists=await pages(TASK+"/users/@me/lists",{maxResults:"100"});const items=await mapLimited(lists,async l=>(await pages(TASK+"/lists/"+encodeURIComponent(l.id)+"/tasks",{showCompleted:"true",showHidden:"true",showAssigned:"true",maxResults:"100"})).filter(t=>!t.deleted).map(t=>({id:t.id,list:l.id,title:t.title||"無題",notes:t.notes||"",due:t.due?.slice(0,10)||"",completed:t.status==="completed"?t.completed||t.updated:null})));return {lists,tasks:items.flat()}}
+// Google Tasks positions are ordered within each group of sibling tasks.
+function taskOrder(tasks){
+ const ids=new Set(tasks.map(t=>t.id)),children=new Map(),out=[],seen=new Set();
+ for(const t of tasks){
+  const parent=ids.has(t.parent)?t.parent:null;
+  if(!children.has(parent))children.set(parent,[]);
+  children.get(parent).push(t);
+ }
+ for(const group of children.values()){
+  // Keep the original order of entries without position data.
+  const ordered=group.filter(t=>typeof t.position==="string"&&t.position!=="").sort((a,b)=>a.position<b.position?-1:a.position>b.position?1:0);
+  let i=0;
+  for(let j=0;j<group.length;j++)if(typeof group[j].position==="string"&&group[j].position!=="")group[j]=ordered[i++];
+ }
+ function visit(t){if(seen.has(t.id))return;seen.add(t.id);out.push(t);for(const child of children.get(t.id)||[])visit(child)}
+ for(const t of children.get(null)||[])visit(t);
+ for(const t of tasks)visit(t);
+ return out;
+}
+export async function readTasks(){const lists=await pages(TASK+"/users/@me/lists",{maxResults:"100"});const items=await mapLimited(lists,async l=>taskOrder((await pages(TASK+"/lists/"+encodeURIComponent(l.id)+"/tasks",{showCompleted:"true",showHidden:"true",showAssigned:"true",maxResults:"100"})).filter(t=>!t.deleted)).map(t=>({id:t.id,list:l.id,title:t.title||"無題",notes:t.notes||"",due:t.due?.slice(0,10)||"",completed:t.status==="completed"?t.completed||t.updated:null})));return {lists,tasks:items.flat()}}
 export const finishTask=t=>request(TASK+"/lists/"+encodeURIComponent(t.list)+"/tasks/"+encodeURIComponent(t.id),{method:"PATCH",body:JSON.stringify({status:"completed"})});
 export const insertTask=(list,task)=>request(TASK+"/lists/"+encodeURIComponent(list)+"/tasks",{method:"POST",body:JSON.stringify(task)});
 
