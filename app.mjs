@@ -74,7 +74,8 @@ function render(){const now=Date.now();$("clock").textContent=clock(now);$("date
 }
 function renderTaskPanels(now){
  const lists=data.lists.length?data.lists:[...new Set(data.tasks.map(t=>t.list||"local"))].map(id=>({id,title:id==="local"?"この端末":id}));
- const visible=dueTasks(data.tasks,now);
+ // Preserve the order received from the selected task list.
+ const visible=data.tasks.filter(t=>!t.completed&&(!t.due||t.due<=day(now)));
  const root=$("tasks");
  if(!root.querySelector(".task-list-select"))root.innerHTML=[0,1].map(i=>`<section class="task-half"><div class="task-panel-heading"><h3 id="taskListTitle${i}"></h3><select class="task-list-select" id="taskListSelect${i}" aria-label="${i===0?"上段":"下段"}のタスクリスト"></select></div><div class="task-panel-rows" id="taskListRows${i}"></div></section>`).join("");
  for(let i=0;i<2;i++){
